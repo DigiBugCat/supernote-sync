@@ -3,11 +3,18 @@
 Usage:
     uv run python scripts/analyze.py inspect path/to/file.note
     uv run python scripts/analyze.py diff path/to/a.note path/to/b.note
+    uv run python scripts/analyze.py textlayer-diff path/to/a.note path/to/b.note
 
 `inspect` dumps a JSON view of every page including the raw bytes of
-TEXTLAYER (and any other key supernotelib doesn't recognize). `diff`
-runs `inspect` on both files and shows what changed — useful for
-isolating how typed text is encoded across paired test files.
+TEXTLAYER (and any other key supernotelib doesn't recognize), with
+heuristic candidates pre-extracted (printable strings, canvas-range
+i32s, plausible f32s, nested length-prefixed sub-blocks).
+
+`diff` runs `inspect` on both files and shows the unified textual diff.
+
+`textlayer-diff` does a byte-precise hex+ASCII diff of just the
+TEXTLAYER blocks page-by-page — useful for spotting exactly where
+the encoded text/position bytes live across paired test files.
 """
 from __future__ import annotations
 
@@ -15,6 +22,7 @@ import argparse
 import difflib
 import json
 import re
+import struct
 import sys
 from pathlib import Path
 from typing import Any
@@ -24,6 +32,13 @@ from supernotelib import fileformat
 
 LENGTH_FIELD_SIZE = fileformat.LENGTH_FIELD_SIZE
 KV_PATTERN = re.compile(r"<([^:<>]+):(.*?)>", re.DOTALL)
+
+# Per walnut356 RE writeup: Nomad canvas is 11864 × 15819 (10-µm units).
+CANVAS_X_MAX = 11864
+CANVAS_Y_MAX = 15819
+# Pixel dimensions also referenced: 1404 × 1872.
+PIXEL_X_MAX = 1404
+PIXEL_Y_MAX = 1872
 
 
 def parse_kv(text: str) -> dict[str, Any]:
@@ -110,7 +125,7 @@ def inspect_file(path: Path) -> dict[str, Any]:
     with open(path, "rb") as fobj:
         for i in range(notebook.get_total_pages()):
             page = notebook.get_page(i)
-            content = page.get_content()
+            content = page.get_content() or {}
             page_info: dict[str, Any] = {
                 "index": i,
                 "all_keys": sorted(content.keys()),
