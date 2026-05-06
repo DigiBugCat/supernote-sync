@@ -55,3 +55,6 @@ class SupernoteClient:
 
     def delete(self, file: RemoteFile) -> None:
         self._client.delete(file.obj)
+
+    def put(self, local_path: Path, dest_folder: str = "/") -> str:
+        return self._client.put(local_path, dest_folder)

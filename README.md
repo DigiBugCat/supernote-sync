@@ -14,15 +14,17 @@ cp .env.example .env
 
 ## Run
 
-One-shot:
+Pull notes:
 ```sh
-uv run supernote-sync
+uv run supernote-sync sync                       # one-shot
+uv run supernote-sync sync --watch --interval 300  # watch loop
 ```
 
-Watch loop (every 5 min):
+Push a PDF to the device:
 ```sh
-uv run supernote-sync --watch --interval 300
+uv run supernote-sync push ./paper.pdf --to /Reading
 ```
+Only `.pdf` is supported (Supernote renders PDFs natively and lets you annotate them; `.note` is proprietary and can't be synthesized). The destination folder must already exist on Supernote Cloud.
 
 ## Flow
 
