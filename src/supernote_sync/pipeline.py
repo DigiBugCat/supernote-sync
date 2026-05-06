@@ -33,14 +33,15 @@ def sync_once(cfg: Config) -> int:
 
     processed = 0
     for f in files:
-        if state.get(f.id) == f.updated_at:
+        key = str(f.id)
+        if state.get(key) == f.updated_at:
             continue
 
         log.info("Processing %s", f.name)
         with tempfile.TemporaryDirectory() as tmp:
             tmpdir = Path(tmp)
             note_path = tmpdir / f.name
-            client.download(f.id, note_path)
+            client.download(f, note_path)
 
             pages = render_pages(note_path, tmpdir / "pages")
             if not pages:
@@ -52,11 +53,11 @@ def sync_once(cfg: Config) -> int:
             log.info("Wrote %s", written)
 
         if cfg.delete_after_sync:
-            client.delete(f.id)
+            client.delete(f)
             log.info("Deleted %s from Supernote", f.name)
-            state.pop(f.id, None)
+            state.pop(key, None)
         else:
-            state[f.id] = f.updated_at
+            state[key] = f.updated_at
 
         _save_state(cfg.state_path, state)
         processed += 1

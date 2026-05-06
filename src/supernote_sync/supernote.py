@@ -1,17 +1,19 @@
 """Supernote Cloud client wrapper.
 
-Uses `sncloud` (https://github.com/adrianba/sncloud) — unofficial. If the
-upstream API drifts, only this module should need updating.
+Wraps `sncloud` (https://pypi.org/project/sncloud/) so the rest of the pipeline
+deals in plain `RemoteFile` records and doesn't import the upstream models.
 """
 from dataclasses import dataclass
 from pathlib import Path
 
-from sncloud import SNClient  # type: ignore
+from sncloud import SNClient
+from sncloud.models import File
 
 
 @dataclass
 class RemoteFile:
-    id: str
+    obj: File
+    id: int
     name: str
     folder: str
     updated_at: str
@@ -27,23 +29,29 @@ class SupernoteClient:
         items = self._client.ls(folder_path)
         out: list[RemoteFile] = []
         for item in items:
-            name = item.get("name") or item.get("fileName") or ""
-            if not name.endswith(".note"):
+            if not isinstance(item, File):
+                continue
+            if not item.file_name.endswith(".note"):
                 continue
             out.append(
                 RemoteFile(
-                    id=str(item.get("id") or item.get("fileId")),
-                    name=name,
+                    obj=item,
+                    id=item.id,
+                    name=item.file_name,
                     folder=folder_path,
-                    updated_at=str(item.get("updated_at") or item.get("updateTime") or ""),
-                    size=int(item.get("size") or 0),
+                    updated_at=item.update_time.isoformat(),
+                    size=item.size_,
                 )
             )
         return out
 
-    def download(self, file_id: str, dest: Path) -> None:
+    def download(self, file: RemoteFile, dest: Path) -> None:
+        # sncloud.get(item, dir) downloads into `dir` using the remote filename
+        # and returns the resulting absolute path as a string.
         dest.parent.mkdir(parents=True, exist_ok=True)
-        self._client.download(file_id, str(dest))
+        result = Path(self._client.get(file.obj, dest.parent))
+        if result != dest:
+            result.rename(dest)
 
-    def delete(self, file_id: str) -> None:
-        self._client.delete(file_id)
+    def delete(self, file: RemoteFile) -> None:
+        self._client.delete(file.obj)

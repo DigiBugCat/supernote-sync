@@ -19,6 +19,13 @@ class Config:
 
     @classmethod
     def from_env(cls) -> "Config":
+        required = ["SUPERNOTE_EMAIL", "SUPERNOTE_PASSWORD", "ANTHROPIC_API_KEY", "OBSIDIAN_VAULT_PATH"]
+        missing = [k for k in required if not os.environ.get(k)]
+        if missing:
+            raise SystemExit(
+                f"Missing required env vars: {', '.join(missing)}. "
+                f"Copy .env.example to .env and fill in values."
+            )
         return cls(
             supernote_email=os.environ["SUPERNOTE_EMAIL"],
             supernote_password=os.environ["SUPERNOTE_PASSWORD"],
