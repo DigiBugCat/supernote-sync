@@ -1,0 +1,82 @@
+---
+# Example: a Deployment with `supernote-sync mirror` running as a native
+# k8s sidecar (k8s 1.29+). Replace `your-app:latest` and `your-app-cmd`
+# with your real workload. The shared volume gives the main container a
+# normal-looking filesystem view of the device's tree.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: supernote-sync-creds
+type: Opaque
+stringData:
+  # Required:
+  SUPERNOTE_EMAIL: ""
+  SUPERNOTE_PASSWORD: ""
+  # Optional — point at Private Cloud:
+  # SUPERNOTE_API_BASE: "https://supernote.svc.cluster.local:19443/api"
+  # SUPERNOTE_VERIFY_TLS: "false"   # or "/etc/certs/ca.crt"
+  # Optional — real-time event propagation via MariaDB:
+  # SUPERNOTE_AUDIT_DB_URL: "mysql://supernote:pw@mariadb.supernote.svc.cluster.local:3306/supernotedb"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: supernote-shared
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 10Gi
+  # storageClassName: cephfs   # uncomment + set to your RWX class
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: my-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: my-app
+  template:
+    metadata:
+      labels:
+        app: my-app
+    spec:
+      volumes:
+        - name: shared
+          persistentVolumeClaim:
+            claimName: supernote-shared
+      # Native sidecar (initContainer with restartPolicy: Always).
+      # Starts before main, stays running, gets a graceful drain on pod
+      # termination, and the pod isn't Ready until this container is up.
+      initContainers:
+        - name: supernote-sync
+          image: ghcr.io/yourorg/supernote-sync:0.2
+          restartPolicy: Always
+          envFrom:
+            - secretRef:
+                name: supernote-sync-creds
+          args:
+            - mirror
+            - /shared
+            - --interval=5
+            - --allow-deletes
+          volumeMounts:
+            - name: shared
+              mountPath: /shared
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      containers:
+        - name: main
+          image: your-app:latest
+          # Producers/consumers in here just read & write /shared as if it
+          # were a local filesystem. The sidecar handles the round trip.
+          volumeMounts:
+            - name: shared
+              mountPath: /shared

@@ -1,0 +1,11 @@
+.venv
+.git
+.gitignore
+.env
+__pycache__
+*.pyc
+tests/fixtures
+tests/reports
+docs
+scripts
+deploy
