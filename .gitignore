@@ -8,3 +8,4 @@ dist/
 tests/fixtures/*.note
 tests/reports/*.json
 tests/reports/*.txt
+tests/reports/*.note
