@@ -1,6 +1,6 @@
 # supernote-sync
 
-Polls a Supernote Cloud `Inbox/` folder, transcribes each `.note` via Claude vision, drops the result into an Obsidian vault under `Projects/`, `Journal/`, `Meetings/`, or `Reference/`, and (optionally) deletes the source from Supernote so the device stays a clean scratchpad.
+CLI for sending typed text to a Supernote tablet as a real `.note` text-box file.
 
 ## Setup
 
@@ -9,35 +9,46 @@ cd ~/projects/supernote-sync
 uv venv
 uv sync
 cp .env.example .env
-# edit .env: SUPERNOTE_EMAIL, SUPERNOTE_PASSWORD, ANTHROPIC_API_KEY, OBSIDIAN_VAULT_PATH
+# edit .env: set SUPERNOTE_EMAIL and SUPERNOTE_PASSWORD
 ```
 
-## Run
+## Usage
 
-Pull notes:
 ```sh
-uv run supernote-sync sync                       # one-shot
-uv run supernote-sync sync --watch --interval 300  # watch loop
+# Send literal text
+uv run supernote-sync send "Hello from Claude" --to /Inbox
+
+# Send contents of a file
+uv run supernote-sync send --file notes.txt --to /Inbox --name today.note
+
+# Pipe from stdin
+echo "piped text" | uv run supernote-sync send -
+
+# List a folder on Supernote Cloud (sanity check that auth works)
+uv run supernote-sync ls /Inbox
 ```
 
-Push a PDF to the device:
-```sh
-uv run supernote-sync push ./paper.pdf --to /Reading
-```
-Only `.pdf` is supported (Supernote renders PDFs natively and lets you annotate them; `.note` is proprietary and can't be synthesized). The destination folder must already exist on Supernote Cloud.
+Options for `send`:
 
-## Flow
+- `--to /Folder` — Supernote Cloud folder (must exist on the device)
+- `--name foo.note` — filename on Supernote (default: `claude-YYYYMMDD-HHMMSS.note`)
+- `--font-size 36` — text size in px
+- `--position X,Y` — top-left pixel coordinate (page is 1404×1872)
+- `--save-local path.note` — also save a local copy of the synthesized file
 
-1. `SupernoteClient.list_folder("/Inbox")` — list `.note` files via `sncloud`.
-2. `render_pages(...)` — `supernotelib` rasterizes each page to PNG.
-3. `categorize(...)` — Claude vision returns JSON: `{category, subfolder, filename, title, tags, markdown}`.
-4. `write_note(...)` — markdown lands in `<vault>/<category>/<subfolder>/<filename>.md` with frontmatter.
-5. If `SUPERNOTE_DELETE_AFTER_SYNC=true`, the original `.note` is deleted from Supernote Cloud.
+## How it works
 
-State (so unchanged files aren't reprocessed) lives at `~/.supernote-sync/state.json`.
+`.note` files store typed text as a rasterized bitmap inside the
+`MAINLAYER LAYERBITMAP` block (RATTA_RLE-encoded), with a fixed-size
+"anchor stroke" in `TOTALPATH` and a generic MyScript iink ZIP envelope
+in `RECOGNFILE`. The synthesizer:
 
-## Notes
+1. Renders your text to a 1404×1872 grayscale page via PIL
+2. Encodes it with `ratta_rle.py` (X2-series, lossless roundtrip)
+3. Patches a bundled template fixture: swaps the bitmap, updates the
+   `DISABLE` bbox to wrap the text, and shifts every offset in the file
+   that pointed past the old bitmap (fixed-point iteration handles
+   decimal-digit-boundary cascades)
+4. Uploads the result via the unofficial `sncloud` client
 
-- `sncloud` is unofficial; the field names in `supernote.py::list_folder` may need tweaking for your account's response shape — log a raw `ls()` once and adjust if needed.
-- Categories are fixed (`Projects/Journal/Meetings/Reference`) but Claude is free to invent the sub-folder. Edit `CATEGORIES` in `categorize.py` to change.
-- All notes in `/Inbox` are fair game; everything else on the device is left alone.
+See `docs/note-format-findings.md` for the full reverse-engineering writeup.
